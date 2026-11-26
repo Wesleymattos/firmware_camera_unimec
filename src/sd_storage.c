@@ -487,3 +487,39 @@ bool sd_storage_has_pending(void)
 
     return false;
 }
+
+void sd_storage_get_info(sd_storage_info_t *info)
+{
+    if (info == NULL)
+        return;
+
+    info->mounted = sd_mounted;
+    info->total_bytes = 0;
+    info->used_bytes = 0;
+    info->free_bytes = 0;
+
+    if (!sd_mounted)
+        return;
+
+    esp_err_t err = esp_vfs_fat_info(
+        "/sdcard",
+        &info->total_bytes,
+        &info->free_bytes
+    );
+
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "Falha ao consultar informacoes do SD: %s",
+                 esp_err_to_name(err));
+
+        info->total_bytes = 0;
+        info->free_bytes = 0;
+        return;
+    }
+
+    if (info->total_bytes >= info->free_bytes)
+    {
+        info->used_bytes =
+            info->total_bytes - info->free_bytes;
+    }
+}
