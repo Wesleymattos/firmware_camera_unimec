@@ -14,6 +14,8 @@ void modem_y7080e_reset(void);
 
 bool modem_y7080e_is_connected(void);
 
+bool modem_y7080e_is_mqtt_connected(void);
+
 esp_err_t modem_y7080e_socket_open(int *socket_id);
 
 esp_err_t modem_y7080e_socket_connect(

@@ -1803,6 +1803,10 @@ bool modem_y7080e_is_connected(void)
     return modem_connected;
 }
 
+bool modem_y7080e_is_mqtt_connected(void)
+{
+    return mqtt_connected;
+}
 
 const char *modem_y7080e_get_imei(void)
 {
