@@ -18,7 +18,7 @@ static const char *TAG = "EVENT_CAMERA";
 
 
 #define EVENT_PHOTO_COUNT       10
-#define EVENT_PHOTO_INTERVAL_MS 500
+#define EVENT_PHOTO_INTERVAL_MS 300
 
 #define EVENT_NVS_NAMESPACE     "event_camera"
 #define EVENT_NVS_KEY_COUNTER   "event_counter"

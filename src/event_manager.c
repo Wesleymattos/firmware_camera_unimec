@@ -12,16 +12,28 @@
 #include "cloud_upload.h"
 #include "detector.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include <stdlib.h>
+
 static const char *TAG = "EVENT";
 
 static bool alarme_ativo = false;
+
+static TaskHandle_t capture_task_handle = NULL;
+
+
 
 #define TEMPO_RELE_MS (5ULL * 60ULL * 1000ULL)
 
 static int64_t tempo_rele_inicio_us = 0;
 static bool evento_em_processamento = false;
 
-
+typedef struct
+{
+    time_t timestamp;
+} capture_task_args_t;
 /* ============================================================
  * INICIALIZACAO
  * ============================================================ */
@@ -58,63 +70,102 @@ void event_manager_acionar(void)
     ESP_LOGI(TAG, "Temporizador de 1 hora iniciado");
 }
 
-/* ============================================================
- * PESSOA DETECTADA
- * ============================================================ */
 
-void event_manager_pessoa_detectada(void)
+static void event_capture_task(void *arg)
 {
+    capture_task_args_t *args = (capture_task_args_t *)arg;
 
-if (evento_em_processamento)
-{
-    ESP_LOGW(TAG, "Evento ja esta sendo processado");
-    return;
+    time_t event_timestamp = args->timestamp;
+
+    free(args);
+
+    unsigned int event_id = 0;
+
+    ESP_LOGI(TAG, "Iniciando captura em task independente");
+
+    bool captura_ok = event_camera_capture_event(
+        &event_id,
+        event_timestamp
+    );
+
+    if (captura_ok)
+    {
+        ESP_LOGI(TAG, "Evento %06u capturado", event_id);
+        cloud_upload_start_event(event_id);
+    }
+    else
+    {
+        ESP_LOGE(TAG, "Falha durante a captura");
+    }
+
+    detector_reset();
+
+    evento_em_processamento = false;
+    capture_task_handle = NULL;
+
+    ESP_LOGI(TAG, "Captura finalizada");
+
+    vTaskDelete(NULL);
 }
 
-evento_em_processamento = true;
+void event_manager_start_capture(void)
+{
+    if (evento_em_processamento)
+    {
+        ESP_LOGW(TAG, "Captura ja em andamento");
+        return;
+    }
 
-    ESP_LOGW(
-        TAG,
-        "========================================"
+    capture_task_args_t *args = malloc(sizeof(capture_task_args_t));
+
+    if (args == NULL)
+    {
+        ESP_LOGE(TAG, "Falha ao alocar memoria");
+        return;
+    }
+
+    time(&args->timestamp);
+
+    evento_em_processamento = true;
+
+    BaseType_t result = xTaskCreate(
+        event_capture_task,
+        "event_capture",
+        8192,
+        args,
+        4,
+        &capture_task_handle
     );
 
-    ESP_LOGW(
-        TAG,
-        "        PESSOA DETECTADA!"
-    );
+    if (result != pdPASS)
+    {
+        ESP_LOGE(TAG, "Falha ao criar task de captura");
 
-    ESP_LOGW(
-        TAG,
-        "========================================"
-    );
+        free(args);
 
+        capture_task_handle = NULL;
+        evento_em_processamento = false;
 
+        detector_reset();
+    }
+}
+void event_manager_pessoa_detectada(void)
+{
+    if (evento_em_processamento)
+    {
+        ESP_LOGW(TAG, "Evento ja esta sendo processado");
+        return;
+    }
 
+    ESP_LOGW(TAG, "========================================");
+    ESP_LOGW(TAG, "        PESSOA DETECTADA!");
+    ESP_LOGW(TAG, "========================================");
 
+    event_manager_acionar();
 
-    time_t event_timestamp;
-
-    time(&event_timestamp);
-
-
-ESP_LOGI(
-    TAG,
-    "TIMESTAMP DO EVENTO: %lld",
-    (long long)event_timestamp
-);
-
-ESP_LOGI(
-    TAG,
-    "STATUS DO RELOGIO: %s",
-    event_timestamp > 1760000000 ? "SINCRONIZADO" : "NAO SINCRONIZADO"
-);
-
-   event_manager_acionar();
-
-    /* --------------------------------------------------------
-     * Envia alerta MQTT pelo modem Y7080E
-     * -------------------------------------------------------- */
-
+    /*
+     * Envia alerta MQTT.
+     */
     if (modem_y7080e_is_connected())
     {
         const char *topic =
@@ -128,7 +179,7 @@ ESP_LOGI(
 
         if (mqtt_err == ESP_OK)
         {
-            ESP_LOGI(TAG, "Alerta enviado pelo MQTT do Y7080E");
+            ESP_LOGI(TAG, "Alerta enviado pelo MQTT");
         }
         else
         {
@@ -139,76 +190,12 @@ ESP_LOGI(
             );
         }
     }
-    else
-    {
-        ESP_LOGW(TAG, "Y7080E desconectado. Alerta nao enviado.");
-    }
 
-
-    /* --------------------------------------------------------
-     * Captura evento
-     * -------------------------------------------------------- */
-
-    unsigned int event_id = 0;
-
-
-    bool captura_ok =
-        event_camera_capture_event(
-            &event_id,
-            event_timestamp
-        );
-
-
-if (!captura_ok)
-{
-    ESP_LOGE(TAG, "Falha durante a captura das fotos");
-
-    detector_reset();
-    evento_em_processamento = false;
-
-    return;
+    /*
+     * Inicia captura sem bloquear o loop principal.
+     */
+    event_manager_start_capture();
 }
-
-
-    ESP_LOGI(
-        TAG,
-        "Captura das 10 fotos concluida com sucesso"
-    );
-
-
-    ESP_LOGI(
-        TAG,
-        "Evento capturado: %06u",
-        event_id
-    );
-
-
-    /* --------------------------------------------------------
-     * Inicia upload em task separada
-     * -------------------------------------------------------- */
-
-    ESP_LOGI(
-        TAG,
-        "Iniciando task de upload do evento %06u...",
-        event_id
-    );
-
-
-cloud_upload_start_event(event_id);
-
-detector_reset();
-evento_em_processamento = false;
-
-ESP_LOGI(TAG, "Detector rearmado para nova deteccao");
-
-
-    ESP_LOGI(
-        TAG,
-        "Task de upload iniciada para o evento %06u",
-        event_id
-    );
-}
-
 
 /* ============================================================
  * PROCESSAMENTO
