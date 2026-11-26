@@ -8,7 +8,7 @@
 
 #include "relay.h"
 #include "event_camera.h"
-#include "mqtt_manager.h"
+#include "modem_y7080e.h"
 #include "cloud_upload.h"
 #include "detector.h"
 
@@ -112,22 +112,36 @@ ESP_LOGI(
    event_manager_acionar();
 
     /* --------------------------------------------------------
-     * Envia alerta MQTT
+     * Envia alerta MQTT pelo modem Y7080E
      * -------------------------------------------------------- */
 
-    if (mqtt_manager_publish_alert())
+    if (modem_y7080e_is_connected())
     {
-        ESP_LOGI(
-            TAG,
-            "Alerta enviado para o servidor MQTT"
-        );
+        const char *topic =
+            "unimec/camera/MP06260735B9127/alert";
+
+        const char *message =
+            "Alerta, pessoa identificada, UNIMEC Security Camera";
+
+        esp_err_t mqtt_err =
+            modem_y7080e_mqtt_publish(topic, message);
+
+        if (mqtt_err == ESP_OK)
+        {
+            ESP_LOGI(TAG, "Alerta enviado pelo MQTT do Y7080E");
+        }
+        else
+        {
+            ESP_LOGW(
+                TAG,
+                "Falha ao enviar alerta MQTT: %s",
+                esp_err_to_name(mqtt_err)
+            );
+        }
     }
     else
     {
-        ESP_LOGW(
-            TAG,
-            "Nao foi possivel enviar alerta MQTT"
-        );
+        ESP_LOGW(TAG, "Y7080E desconectado. Alerta nao enviado.");
     }
 
 

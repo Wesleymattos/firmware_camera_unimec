@@ -1817,8 +1817,15 @@ esp_err_t modem_y7080e_mqtt_publish(
     const char *message
 )
 {
-    if (topic == NULL || message == NULL || !modem_connected)
+    if (topic == NULL || message == NULL)
+    {
         return ESP_ERR_INVALID_ARG;
+    }
+
+    if (!modem_connected || !mqtt_connected)
+    {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     size_t message_len = strlen(message);
 
