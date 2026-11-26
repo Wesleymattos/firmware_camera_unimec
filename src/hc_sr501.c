@@ -6,6 +6,7 @@
 static const char *TAG = "HC_SR501";
 
 #define HC_SR501_GPIO GPIO_NUM_2
+static bool s_hc_sr501_initialized = false;
 
 void hc_sr501_init(void)
 {
@@ -18,6 +19,8 @@ void hc_sr501_init(void)
     };
 
     ESP_ERROR_CHECK(gpio_config(&config));
+    s_hc_sr501_initialized = true;
+
 
     ESP_LOGI(TAG, "HC-SR501 inicializado no GPIO %d", HC_SR501_GPIO);
 }
@@ -25,4 +28,9 @@ void hc_sr501_init(void)
 bool hc_sr501_detected(void)
 {
     return gpio_get_level(HC_SR501_GPIO) == 1;
+}
+
+bool hc_sr501_is_initialized(void)
+{
+    return s_hc_sr501_initialized;
 }
