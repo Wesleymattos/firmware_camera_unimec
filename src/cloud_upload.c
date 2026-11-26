@@ -431,6 +431,7 @@ cleanup:
     return success;
 }
 
+
 /* ============================================================
  * TASK DE UPLOAD
  * ============================================================ */
@@ -452,10 +453,28 @@ static void cloud_upload_worker_task(void *arg)
         {
             ESP_LOGI(TAG, "Evento %06u recebido pela fila", event_id);
 
+            // Aguarda conexão do modem, com recuperação automática
+            TickType_t inicio_espera = xTaskGetTickCount();
+            const TickType_t timeout_modem = pdMS_TO_TICKS(60000);
+
             while (!modem_y7080e_is_connected())
             {
                 ESP_LOGW(TAG, "Aguardando conexao do Y7080E...");
                 vTaskDelay(pdMS_TO_TICKS(2000));
+
+                if (!modem_y7080e_is_connected() &&
+                    (xTaskGetTickCount() - inicio_espera) >= timeout_modem)
+                {
+                    ESP_LOGW(TAG,
+                             "Timeout de conexao (60s). Reiniciando Y7080E...");
+
+                    modem_y7080e_reset();
+
+                    ESP_LOGI(TAG,
+                             "Comando de reset do Y7080E executado");
+
+                    inicio_espera = xTaskGetTickCount();
+                }
             }
 
             while (1)
@@ -477,6 +496,7 @@ static void cloud_upload_worker_task(void *arg)
         }
     }
 }
+
 /* ============================================================
  * INICIA UPLOAD DE EVENTO
  * ============================================================ */
