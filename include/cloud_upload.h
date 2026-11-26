@@ -2,6 +2,9 @@
 #define CLOUD_UPLOAD_H
 
 #include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include "freertos/FreeRTOS.h"
 
 /*
  * Inicializa o módulo FTP.
@@ -48,5 +51,22 @@ bool cloud_upload_event(
  * Mantida temporariamente.
  */
 void cloud_upload_start_test(void);
+
+
+/* Informacoes de diagnostico do FTP */
+typedef struct
+{
+    bool worker_running;
+    bool upload_in_progress;
+
+    unsigned int current_event_id;
+    unsigned int uploads_completed;
+    unsigned int uploads_failed;
+
+    UBaseType_t queued_events;
+
+} cloud_upload_info_t;
+
+void cloud_upload_get_info(cloud_upload_info_t *info);
 
 #endif

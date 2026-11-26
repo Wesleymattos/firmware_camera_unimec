@@ -54,6 +54,17 @@ static TaskHandle_t s_upload_worker_task = NULL;
 
 static void cloud_upload_worker_task(void *arg);
 
+
+/* Estado do diagnostico FTP */
+static bool s_upload_in_progress = false;
+static unsigned int s_current_event_id = 0;
+
+static unsigned int s_uploads_completed = 0;
+static unsigned int s_uploads_failed = 0;
+
+/* Protege a leitura e atualizacao dos dados de diagnostico */
+static portMUX_TYPE s_upload_info_mux = portMUX_INITIALIZER_UNLOCKED;
+
 /* ============================================================
  * INICIALIZACAO
  * ============================================================ */
@@ -265,6 +276,14 @@ bool cloud_upload_event(unsigned int event_id)
     bool success = false;
     ftp_client_t ftp;
 
+/* Registra o inicio do upload */
+portENTER_CRITICAL(&s_upload_info_mux);
+
+s_upload_in_progress = true;
+s_current_event_id = event_id;
+
+portEXIT_CRITICAL(&s_upload_info_mux);
+
 char event_folder[32];
 char local_file[128];
 char remote_file[32];
@@ -426,6 +445,24 @@ cleanup:
      */
     ftp_encerrar(&ftp);
 
+
+        /* Atualiza os contadores de transferencia */
+    portENTER_CRITICAL(&s_upload_info_mux);
+
+    if (success)
+    {
+        s_uploads_completed++;
+    }
+    else
+    {
+        s_uploads_failed++;
+    }
+
+    s_upload_in_progress = false;
+    s_current_event_id = 0;
+
+    portEXIT_CRITICAL(&s_upload_info_mux);
+
     xSemaphoreGive(s_upload_mutex);
 
     return success;
@@ -562,5 +599,35 @@ void cloud_upload_start_test(void)
     else
     {
         ESP_LOGI(TAG, "Task FTP de teste criada");
+    }
+}
+
+void cloud_upload_get_info(cloud_upload_info_t *info)
+{
+    if (info == NULL)
+        return;
+
+    /* Consulta estado do worker e da transferencia */
+    portENTER_CRITICAL(&s_upload_info_mux);
+
+    info->worker_running = (s_upload_worker_task != NULL);
+    info->upload_in_progress = s_upload_in_progress;
+
+    info->current_event_id = s_current_event_id;
+
+    info->uploads_completed = s_uploads_completed;
+    info->uploads_failed = s_uploads_failed;
+
+    portEXIT_CRITICAL(&s_upload_info_mux);
+
+    /* Consulta quantidade de eventos aguardando na fila */
+    if (s_event_queue != NULL)
+    {
+        info->queued_events =
+            uxQueueMessagesWaiting(s_event_queue);
+    }
+    else
+    {
+        info->queued_events = 0;
     }
 }
