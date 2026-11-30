@@ -2,4 +2,5 @@ dependencies:
   espressif/mqtt: "*"
   espressif/led_strip: "*"
   espressif/esp_modem: "^2.1.0"
+  espressif/cjson: "^1.7.19"
   

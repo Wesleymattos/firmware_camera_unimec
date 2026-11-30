@@ -21,6 +21,13 @@
 #include <time.h>
 #include <sys/time.h>
 
+#include "system_info.h"
+#include "sd_storage.h"
+#include "cloud_upload.h"
+#include "hc_sr501.h"
+
+#include "cJSON.h"
+
 /* =========================================================
    CONFIGURACOES
    ========================================================= */
@@ -50,6 +57,9 @@ static const char *TAG = "MODEM_Y7080E";
 static bool uart_initialized = false;
 static bool modem_connected = false;
 static volatile bool mqtt_connected = false;
+// Controle do relatorio periodico de diagnostico MQTT
+static bool info_report_enabled = false;
+static bool info_report_pending = false;
 static char modem_imei[16] = {0};
 static char mqtt_client_id[48] = {0};
 static char mqtt_command_topic[96] = {0};
@@ -57,10 +67,19 @@ static char mqtt_will_topic[96] = {0};
 
 static SemaphoreHandle_t modem_mutex = NULL;
 
+// Task dedicada para publicacao dos relatorios MQTT
+static TaskHandle_t info_report_task_handle = NULL;
+
+// Sincronizacao do controle dos relatorios
+static portMUX_TYPE info_report_mux = portMUX_INITIALIZER_UNLOCKED;
+
 static size_t socket_pending[2] = {0, 0};
 
 static int hex_to_byte(char high, char low);
 
+static void modem_publish_info_report(void);
+
+static void info_report_task(void *pvParameters);
 
 static void modem_update_system_time(const char *data)
 {
@@ -284,6 +303,34 @@ if (hex_available < (size_t)(message_len * 2))
                         ESP_LOGW(TAG, "Comando MQTT OFF recebido!");
                         event_manager_desarmar();
                     }
+                    else if (strcmp(message, "info") == 0)
+                    {
+                        ESP_LOGW(TAG, "Comando MQTT INFO recebido!");
+
+                    portENTER_CRITICAL(&info_report_mux);
+                    info_report_enabled = true;
+                    info_report_pending = true;
+                    portEXIT_CRITICAL(&info_report_mux);
+
+                    if (info_report_task_handle != NULL)
+                    {
+                        xTaskNotifyGive(info_report_task_handle);
+                    }
+                    }
+                    else if (strcmp(message, "ninfo") == 0)
+                    {
+                        ESP_LOGW(TAG, "Comando MQTT NINFO recebido!");
+
+                        portENTER_CRITICAL(&info_report_mux);
+                        info_report_enabled = false;
+                        info_report_pending = false;
+                        portEXIT_CRITICAL(&info_report_mux);
+
+                        if (info_report_task_handle != NULL)
+                        {
+                            xTaskNotifyGive(info_report_task_handle);
+                        }
+                    }
                     else
                     {
                         ESP_LOGW(TAG, "Comando MQTT desconhecido");
@@ -335,6 +382,8 @@ size_t modem_y7080e_socket_available(int socket_id)
 
 void modem_y7080e_process_mqtt(void)
 {
+
+
     static char pending[MODEM_AT_RESPONSE_SIZE];
     static size_t pending_len = 0;
 
@@ -391,7 +440,11 @@ void modem_y7080e_process_mqtt(void)
         }
     }
 
+
+
     xSemaphoreGive(modem_mutex);
+
+
 }
 
 
@@ -1326,6 +1379,24 @@ ESP_LOGI(TAG, "=========================================");
     modem_connected = true;
 
     ESP_LOGI(TAG, "==================================");
+
+    if (info_report_task_handle == NULL)
+{
+    BaseType_t task_result = xTaskCreate(
+        info_report_task,
+        "info_report",
+        12288,
+        NULL,
+        5,
+        &info_report_task_handle
+    );
+
+    if (task_result != pdPASS)
+    {
+        info_report_task_handle = NULL;
+        ESP_LOGE(TAG, "Falha ao criar task de relatorio MQTT");
+    }
+}
     ESP_LOGI(TAG, "Y7080E INICIALIZADO COM SUCESSO");
     ESP_LOGI(TAG, "Registro celular: OK");
     ESP_LOGI(TAG, "CGATT: OK");
@@ -1826,10 +1897,17 @@ esp_err_t modem_y7080e_mqtt_publish(
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!modem_connected || !mqtt_connected)
-    {
-        return ESP_ERR_INVALID_STATE;
-    }
+if (!modem_connected || !mqtt_connected)
+{
+    ESP_LOGW(
+        TAG,
+        "Publicacao bloqueada: modem_connected=%d, mqtt_connected=%d",
+        modem_connected,
+        mqtt_connected
+    );
+
+    return ESP_ERR_INVALID_STATE;
+}
 
     size_t message_len = strlen(message);
 
@@ -1885,6 +1963,179 @@ esp_err_t modem_y7080e_mqtt_publish(
 
     return err;
 }
+
+
+
+static void modem_publish_info_report(void)
+{
+    system_info_data_t system_info = {0};
+    sd_storage_info_t storage_info = {0};
+    cloud_upload_info_t ftp_info = {0};
+
+    system_info_get(&system_info);
+    sd_storage_get_info(&storage_info);
+    cloud_upload_get_info(&ftp_info);
+
+    bool sensor_initialized = hc_sr501_is_initialized();
+
+    const char *imei = modem_y7080e_get_imei();
+
+    cJSON *root = cJSON_CreateObject();
+
+    if (root == NULL)
+    {
+        ESP_LOGE(TAG, "Falha ao criar JSON de diagnostico");
+        return;
+    }
+
+    cJSON *unimec = cJSON_AddObjectToObject(root, "unimec");
+    cJSON_AddStringToObject(unimec, "protocol_version", "1.0");
+    cJSON_AddStringToObject(unimec, "message_type", "device_info");
+
+    cJSON_AddNumberToObject(root, "timestamp", (double)time(NULL));
+
+    cJSON *device = cJSON_AddObjectToObject(root, "device");
+    cJSON_AddStringToObject(
+        device,
+        "imei",
+        (imei != NULL) ? imei : "unknown"
+    );
+
+    cJSON *data = cJSON_AddObjectToObject(root, "data");
+
+    // SYSTEM
+    cJSON *system = cJSON_AddObjectToObject(data, "system");
+
+    cJSON_AddNumberToObject(system, "cpu_cores", system_info.cpu_cores);
+    cJSON_AddNumberToObject(system, "chip_revision", system_info.chip_revision);
+    cJSON_AddNumberToObject(system, "flash_bytes", (double)system_info.flash_total_bytes);
+    cJSON_AddNumberToObject(system, "psram_total_bytes", (double)system_info.psram_total_bytes);
+    cJSON_AddNumberToObject(system, "psram_free_bytes", (double)system_info.psram_free_bytes);
+    cJSON_AddNumberToObject(system, "heap_total_bytes", (double)system_info.heap_total_bytes);
+    cJSON_AddNumberToObject(system, "heap_free_bytes", (double)system_info.heap_free_bytes);
+    cJSON_AddNumberToObject(system, "heap_minimum_free_bytes", (double)system_info.heap_minimum_free_bytes);
+    cJSON_AddNumberToObject(system, "uptime_seconds", (double)system_info.uptime_seconds);
+
+    // STORAGE
+    cJSON *storage = cJSON_AddObjectToObject(data, "storage");
+
+    cJSON_AddBoolToObject(storage, "sd_mounted", storage_info.mounted);
+    cJSON_AddNumberToObject(storage, "total_bytes", (double)storage_info.total_bytes);
+    cJSON_AddNumberToObject(storage, "used_bytes", (double)storage_info.used_bytes);
+    cJSON_AddNumberToObject(storage, "free_bytes", (double)storage_info.free_bytes);
+
+    // FTP
+    cJSON *ftp = cJSON_AddObjectToObject(data, "ftp");
+
+    cJSON_AddBoolToObject(ftp, "worker_running", ftp_info.worker_running);
+    cJSON_AddBoolToObject(ftp, "upload_in_progress", ftp_info.upload_in_progress);
+    cJSON_AddNumberToObject(ftp, "current_event_id", ftp_info.current_event_id);
+    cJSON_AddNumberToObject(ftp, "uploads_completed", ftp_info.uploads_completed);
+    cJSON_AddNumberToObject(ftp, "uploads_failed", ftp_info.uploads_failed);
+    cJSON_AddNumberToObject(ftp, "queued_events", ftp_info.queued_events);
+
+    // SENSORS
+    cJSON *sensors = cJSON_AddObjectToObject(data, "sensors");
+
+    cJSON_AddBoolToObject(sensors, "hc_sr501_initialized", sensor_initialized);
+
+    if (sensor_initialized)
+    {
+        cJSON_AddBoolToObject(
+            sensors,
+            "motion_detected",
+            hc_sr501_detected()
+        );
+    }
+    else
+    {
+        cJSON_AddNullToObject(sensors, "motion_detected");
+    }
+
+    // MQTT
+    cJSON *mqtt = cJSON_AddObjectToObject(data, "mqtt");
+
+    cJSON_AddBoolToObject(mqtt, "connected", modem_y7080e_is_mqtt_connected());
+
+    char *json = cJSON_PrintUnformatted(root);
+
+    if (json == NULL)
+    {
+        ESP_LOGE(TAG, "Falha ao serializar JSON");
+        cJSON_Delete(root);
+        return;
+    }
+
+    char topic[128];
+
+    snprintf(
+        topic,
+        sizeof(topic),
+        "unimec/camera/%s/info",
+        (imei != NULL) ? imei : "unknown"
+    );
+
+    ESP_LOGI(TAG, "Publicando relatorio de diagnostico MQTT");
+
+    esp_err_t err = modem_y7080e_mqtt_publish(topic, json);
+
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "Falha ao publicar relatorio: %s", esp_err_to_name(err));
+    }
+
+    cJSON_free(json);
+    cJSON_Delete(root);
+}
+
+
+
+static void info_report_task(void *pvParameters)
+{
+    (void)pvParameters;
+
+    ESP_LOGI(TAG, "Task de relatorio MQTT iniciada");
+
+    while (true)
+    {
+        // Aguarda um comando INFO
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+        while (true)
+        {
+            bool enabled;
+
+            portENTER_CRITICAL(&info_report_mux);
+            enabled = info_report_enabled;
+            info_report_pending = false;
+            portEXIT_CRITICAL(&info_report_mux);
+
+            if (!enabled)
+                break;
+
+            // Publicacao imediata
+            modem_publish_info_report();
+
+            // Aguarda 5 segundos ou uma nova notificacao
+            uint32_t notified = ulTaskNotifyTake(
+                pdTRUE,
+                pdMS_TO_TICKS(5000)
+            );
+
+            portENTER_CRITICAL(&info_report_mux);
+            enabled = info_report_enabled;
+            portEXIT_CRITICAL(&info_report_mux);
+
+            if (!enabled)
+                break;
+
+            // Nova notificacao: publica novamente imediatamente
+            // Timeout: publica pelo intervalo periodico
+            (void)notified;
+        }
+    }
+}
+
 
 #include <stdio.h>
 #include <string.h>
