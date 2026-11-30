@@ -3753,6 +3753,15 @@ CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_AUTO=y
 # end of Camera configuration
 
 #
+# cJSON
+#
+# default:
+CONFIG_CJSON_NESTING_LIMIT=1000
+# default:
+CONFIG_CJSON_CIRCULAR_LIMIT=10000
+# end of cJSON
+
+#
 # JPEG Decoder
 #
 # default:
