@@ -37,7 +37,7 @@
 
 static const char *TAG = "MAIN";
 
-#define FIRMWARE_VERSION "1.0.2-dev_teste"
+#define FIRMWARE_VERSION "2.0.0-unimec_camera"
 
 #define MODEM_INIT_TASK_STACK 12288
 #define MODEM_INIT_TASK_PRIORITY 5
