@@ -550,7 +550,8 @@ bool comando_mqtt_connect = strstr(command, "AT+MQCON=") != NULL;
 
 bool erro_at =
     strstr(response, "\nERROR\r\n") != NULL ||
-    strstr(response, "\r\nERROR\r\n") != NULL;
+    strstr(response, "\r\nERROR\r\n") != NULL ||
+    strstr(response, "+CME ERROR:") != NULL;
 
 bool ok_at =
     strstr(response, "\nOK\r\n") != NULL ||
