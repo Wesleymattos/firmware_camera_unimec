@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 
 static const char *TAG = "EVENT";
 
@@ -168,11 +169,40 @@ void event_manager_pessoa_detectada(void)
      */
     if (modem_y7080e_is_connected())
     {
-        const char *topic =
-            "unimec/camera/MP06260735B9127/alert";
+            const char *imei = modem_y7080e_get_imei();
 
-        const char *message =
-            "Alerta, pessoa identificada, UNIMEC Security Camera";
+            char topic[128];
+
+            snprintf(
+                topic,
+                sizeof(topic),
+                "unimec/camera/%s/alert",
+                imei
+            );
+
+time_t agora;
+struct tm data_hora;
+
+time(&agora);
+localtime_r(&agora, &data_hora);
+
+char timestamp[24];
+
+strftime(
+    timestamp,
+    sizeof(timestamp),
+    "%Y-%m-%d %H:%M:%S",
+    &data_hora
+);
+
+char message[160];
+
+snprintf(
+    message,
+    sizeof(message),
+    "{\"evento\":\"pessoa_detectada\",\"data_hora\":\"%s\",\"mensagem\":\"Pessoa identificada\"}",
+    timestamp
+);
 
         esp_err_t mqtt_err =
             modem_y7080e_mqtt_publish(topic, message);
