@@ -17,30 +17,23 @@ void relay_init(void)
 {
     gpio_config_t config = {
         .pin_bit_mask = (1ULL << RELAY_GPIO),
-
         .mode = GPIO_MODE_OUTPUT,
-
         .pull_up_en = GPIO_PULLUP_DISABLE,
-
         .pull_down_en = GPIO_PULLDOWN_ENABLE,
-
         .intr_type = GPIO_INTR_DISABLE
     };
 
-    ESP_ERROR_CHECK(
-        gpio_config(&config)
-    );
+    ESP_ERROR_CHECK(gpio_config(&config));
 
-    gpio_set_level(RELAY_GPIO, 0);
+    // Estado inicial: LOW (relé desligado)
+    ESP_ERROR_CHECK(gpio_set_level(RELAY_GPIO, 0));
 
+    relay_state = false;
 
-    relay_off();
+    led_status_relay_off();
 
-    ESP_LOGI(
-        TAG,
-        "Rele inicializado no GPIO %d",
-        RELAY_GPIO
-    );
+    ESP_LOGI(TAG, "Rele inicializado DESLIGADO (GPIO %d = LOW)",
+             RELAY_GPIO);
 }
 
 
