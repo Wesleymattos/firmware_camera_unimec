@@ -209,6 +209,10 @@ esp_err_t ftp_client_connect(
         &response_code
     );
 
+    ESP_LOGI(TAG, "Resposta inicial FTP: [%s]", response);
+ESP_LOGI(TAG, "Codigo FTP recebido: %d", response_code);
+ESP_LOGI(TAG, "Resultado da leitura: %s", esp_err_to_name(err));
+
     if (err != ESP_OK || response_code != 220)
     {
         modem_y7080e_socket_close(client->control_socket);
