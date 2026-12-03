@@ -288,6 +288,7 @@ char event_folder[32];
 char local_file[128];
 char remote_file[32];
 char device_folder[32];
+char current_dir[256];
 
     ESP_LOGI(TAG, "======================================");
     ESP_LOGI(TAG, "INICIANDO UPLOAD DO EVENTO %06u", event_id);
@@ -347,8 +348,36 @@ snprintf(device_folder, sizeof(device_folder), "%s", device_id);
 ESP_LOGI(TAG, "Identificador da camera: %s", device_folder);
 
     /* Diretorio raiz. */
+/* Consulta o diretorio inicial da conta FTP. */
+err = ftp_client_get_working_dir(
+    &ftp,
+    current_dir,
+    sizeof(current_dir)
+);
+
+if (err != ESP_OK)
+{
+    ESP_LOGE(TAG, "Nao foi possivel consultar diretorio FTP");
+    goto cleanup;
+}
+
+ESP_LOGI(TAG, "Diretorio inicial FTP: %s", current_dir);
+
+/* Verifica se ja estamos dentro de unimec-cameras. */
+if (strcmp(current_dir, "/unimec-cameras") != 0 &&
+    strcmp(current_dir, "/unimec-cameras/") != 0)
+{
+    ESP_LOGI(TAG, "Entrando no diretorio raiz: %s",
+             CAMERA_ROOT_FOLDER);
+
     if (!ftp_entrar_ou_criar_pasta(&ftp, CAMERA_ROOT_FOLDER))
         goto cleanup;
+}
+else
+{
+    ESP_LOGI(TAG,
+             "Conta FTP ja esta na raiz. Nao sera criada outra pasta.");
+}
 
                 /* Diretorio individual da camera. */
                 if (!ftp_entrar_ou_criar_pasta(&ftp, device_folder))

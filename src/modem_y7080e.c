@@ -1705,23 +1705,17 @@ for (int tentativa = 1; tentativa <= 3; tentativa++)
 
     xSemaphoreGive(modem_mutex);
 
-    // O modem pode retornar 8002 temporariamente.
-    if (strstr(response, "+CME ERROR:8002") != NULL)
-    {
-        ESP_LOGW(
-            TAG,
-            "NSORF ocupado. Tentativa %d/3",
-            tentativa
-        );
+if (strstr(response, "+CME ERROR:8002") != NULL)
+{
+    ESP_LOGW(
+        TAG,
+        "NSORF sem dados disponíveis temporariamente. Tentativa %d/3",
+        tentativa
+    );
 
-        if (tentativa < 3)
-        {
-            vTaskDelay(pdMS_TO_TICKS(200));
-            continue;
-        }
-
-        return -1;
-    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+    continue;
+}
 
     if (err != ESP_OK)
     {
@@ -1734,7 +1728,7 @@ for (int tentativa = 1; tentativa <= 3; tentativa++)
 }
 
 if (!leitura_ok)
-    return -1;
+    return 0;
 
 
 char *p = strstr(response, "+NSORF:");

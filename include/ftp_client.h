@@ -51,4 +51,10 @@ esp_err_t ftp_client_make_dir(
     const char *folder
 );
 
+esp_err_t ftp_client_get_working_dir(
+    ftp_client_t *client,
+    char *directory,
+    size_t directory_size
+);
+
 #endif

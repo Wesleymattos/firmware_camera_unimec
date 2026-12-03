@@ -323,6 +323,87 @@ esp_err_t ftp_client_change_dir(
     return ESP_OK;
 }
 
+esp_err_t ftp_client_get_working_dir(
+    ftp_client_t *client,
+    char *directory,
+    size_t directory_size
+)
+{
+    if (client == NULL || directory == NULL ||
+        directory_size < 2 || !client->logged_in)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    char response[FTP_RESPONSE_SIZE];
+    int response_code = 0;
+
+    // Consulta o diretorio atual no servidor FTP
+esp_err_t err = modem_y7080e_socket_send(
+    client->control_socket,
+    (const uint8_t *)"PWD\r\n",
+    strlen("PWD\r\n")
+);
+
+if (err == ESP_OK)
+{
+    err = ftp_read_response(
+        client,
+        response,
+        sizeof(response),
+        &response_code
+    );
+}
+
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "Erro ao executar comando PWD");
+        return err;
+    }
+
+    if (response_code != 257)
+    {
+        ESP_LOGE(TAG, "Resposta PWD invalida: FTP %d",
+                 response_code);
+        return ESP_FAIL;
+    }
+
+    // Le a resposta do servidor
+    // Exemplo: 257 "/unimec-cameras" is current directory
+
+    char *start = strchr(response, '"');
+
+    if (start == NULL)
+    {
+        ESP_LOGE(TAG, "Resposta PWD sem diretorio: %s", response);
+        return ESP_FAIL;
+    }
+
+    start++;
+
+    char *end = strchr(start, '"');
+
+    if (end == NULL)
+    {
+        ESP_LOGE(TAG, "Resposta PWD malformada: %s", response);
+        return ESP_FAIL;
+    }
+
+    size_t length = end - start;
+
+    if (length >= directory_size)
+    {
+        ESP_LOGE(TAG, "Buffer insuficiente para diretorio FTP");
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    memcpy(directory, start, length);
+    directory[length] = '\0';
+
+    ESP_LOGI(TAG, "Diretorio FTP atual: %s", directory);
+
+    return ESP_OK;
+}
 
 esp_err_t ftp_client_make_dir(
     ftp_client_t *client,
